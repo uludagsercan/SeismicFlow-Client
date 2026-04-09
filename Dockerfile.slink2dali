@@ -1,0 +1,12 @@
+FROM alpine:3.19 AS builder
+
+RUN apk add --no-cache git make gcc musl-dev
+
+RUN git clone https://github.com/EarthScope/slink2dali.git /build && \
+    cd /build && \
+    git checkout main && \
+    make
+
+FROM alpine:3.19
+COPY --from=builder /build/slink2dali /usr/local/bin/slink2dali
+ENTRYPOINT ["slink2dali"]

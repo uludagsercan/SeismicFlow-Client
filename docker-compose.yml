@@ -1,0 +1,79 @@
+version: "3.9"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SeismicFlow — Client Stack  (client makinesi)
+#
+#  [IRIS SeedLink] ──slink2dali──► ringserver ──DataLink──► sf-client
+#                                                                 │
+#                                                           MQTT publish
+#                                                                 ▼
+#                                                    mqtt://<SUNUCU_IP>:1883
+#
+#  Başlatmak için:
+#    cp .env.example .env   →  değerleri doldur
+#    docker compose up -d
+# ═══════════════════════════════════════════════════════════════════════════════
+
+services:
+
+  # ── Ringserver ───────────────────────────────────────────────────────────────
+  ringserver:
+    image: earthscope/ringserver:latest
+    container_name: sf-ringserver
+
+    ports:
+      - "18000:18000"   # SeedLink (harici erişim / debug)
+      - "16000:16000"   # DataLink
+    volumes:
+      - ./ring:/ring    # bind mount — Docker host dizini root'a ait oluşturur
+      - ./ring.conf:/ring.conf:ro
+    command: ["/ring.conf"]
+    restart: unless-stopped
+
+
+  # ── slink2dali ───────────────────────────────────────────────────────────────
+  slink2dali:
+    build:
+      context: .
+      dockerfile: Dockerfile.slink2dali
+    container_name: sf-slink2dali
+    depends_on:
+      - ringserver
+    volumes:
+      - slink_state:/state
+    command:
+      - "-vv"
+      - "-x"
+      - "/state/slink2dali.state:1000"
+      - "-S"
+      - "${SLINK_STREAMS:-IU_KONO:BHZ.D}"
+      - "${SLINK_SOURCE:-rtserve.iris.washington.edu:18000}"
+      - "ringserver:16000"
+    restart: unless-stopped
+
+  # ── sf-client ────────────────────────────────────────────────────────────────
+  sf-client:
+    build:
+      context: .
+      dockerfile: Dockerfile.sfclient
+    container_name: sf-client
+
+    environment:
+      DATALINK_HOST: ringserver
+      DATALINK_PORT: "18000"
+      DATALINK_CLIENT_ID: sf-client
+      MQTT_URL: "mqtt://${SEISMICFLOW_SERVER_IP}:1883"
+      MQTT_DEVICE_ID: "${MQTT_DEVICE_ID}"
+      MQTT_DEVICE_PASSWORD: "${MQTT_DEVICE_PASSWORD}"
+      MQTT_TENANT_ID: "${MQTT_TENANT_ID}"
+      MQTT_QOS: "1"
+      MINISEED_CHANNELS: "${MINISEED_CHANNELS:-BHZ,BHN,BHE}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    ports:
+      - "3500:3500"
+    restart: unless-stopped
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+volumes:
+  slink_state:    # slink2dali resume state
+  client_state:   # sf-client last-packet-id state
